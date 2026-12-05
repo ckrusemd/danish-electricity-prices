@@ -74,6 +74,26 @@ site_plot_tests <- function() {
             diff(daily$data[[4]]$x) == 3600)
   hourly_plot <- ggplot2::ggplot_build(plot_hourly_overview(snapshot, "DK1"))
   stopifnot(hourly_plot$layout$panel_params[[1]]$y.range[1] < -0.4)
+  # Every physical hour is a major tick on daily plots, including DST days.
+  for (day in c("2026-03-29", "2026-10-25", "2026-10-11")) {
+    start <- as.POSIXct(day, tz = "Europe/Copenhagen")
+    end <- as.POSIXct(as.character(as.Date(day) + 1L), tz = "Europe/Copenhagen")
+    times <- seq(start, end - 900, by = 900)
+    attr(times, "tzone") <- "UTC"
+    ticks_snapshot <- snapshot
+    ticks_snapshot$date <- day
+    ticks_snapshot$summaries$DK1$quarter_today <- data.frame(
+      TimeUTC = times, TimeDK = times, SpotPriceDKK = seq_along(times) / 100)
+    panel <- ggplot2::ggplot_build(plot_daily_prices(ticks_snapshot, "DK1"))$layout$panel_params[[1]]
+    breaks <- panel$x$breaks[is.finite(panel$x$breaks)]
+    expected <- as.numeric(seq(start, end, by = 3600))
+    stopifnot(identical(as.numeric(breaks), expected))
+    if (day == "2026-10-25") {
+      stopifnot(all(c("02:00 CEST", "02:00 CET") %in% panel$x$get_labels()))
+    }
+  }
+  hourly_breaks <- hourly_plot$layout$panel_params[[1]]$x$minor_breaks
+  stopifnot(all(diff(hourly_breaks[is.finite(hourly_breaks)]) == 3600))
   heat <- plot_heatmap(snapshot, "DK1")
   scale <- heat$scales$get_scales("fill")
   stopifnot(identical(tolower(scale$palette(c(0, 1))), c("#062b5c", "#ffffff")))

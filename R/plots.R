@@ -1,6 +1,7 @@
 # Presentation only: all prices, historical profiles and heatmap cells come
 # from the validated shared analysis snapshot. No data retrieval here.
 if (!exists("plot_theme", mode = "function")) source("R/plot-theme.R")
+if (!exists("price_hour_labels", mode = "function")) source("R/utils.R")
 
 plot_zone <- function(snapshot, zone) {
   if (length(zone) != 1L || !zone %in% c("DK1", "DK2")) {
@@ -49,8 +50,8 @@ plot_daily_prices <- function(snapshot, zone) {
   p + ggplot2::geom_segment(
     ggplot2::aes(xend = TimeUTC + 15 * 60, y = SpotPriceDKK,
                  yend = SpotPriceDKK, colour = "Today's spot price"), linewidth = 1.1) +
-    ggplot2::scale_x_datetime(timezone = "Europe/Copenhagen", date_breaks = "4 hours",
-                              date_labels = "%H:%M", limits = c(start, end),
+    ggplot2::scale_x_datetime(timezone = "Europe/Copenhagen", date_breaks = "1 hour",
+                              labels = price_hour_labels, limits = c(start, end),
                               expand = ggplot2::expansion(mult = c(0, 0.01))) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0.08)) +
     ggplot2::scale_colour_manual(values = c("Today's spot price" = "#42e0c0",
@@ -59,7 +60,8 @@ plot_daily_prices <- function(snapshot, zone) {
     ggplot2::labs(title = title, subtitle = paste(snapshot$date, "· wholesale, before VAT and consumer charges"),
                    x = "Copenhagen time", y = "DKK/kWh",
                    caption = "Reference: 30 completed days · median and middle 50% at the same local clock time.") +
-    plot_theme()
+    plot_theme() +
+    ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 60, hjust = 1, size = 9))
 }
 
 plot_hourly_overview <- function(snapshot, zone) {
@@ -82,13 +84,17 @@ plot_hourly_overview <- function(snapshot, zone) {
   }
   p + ggplot2::geom_vline(xintercept = as.POSIXct(as.numeric(as.POSIXct(snapshot$date, tz = "Europe/Copenhagen")), origin = "1970-01-01", tz = "UTC"),
                           colour = "#7eb8ff", linetype = "dotted") +
-    ggplot2::scale_x_datetime(timezone = "Europe/Copenhagen", date_breaks = "2 days", date_labels = "%d %b") +
+    ggplot2::scale_x_datetime(timezone = "Europe/Copenhagen", date_breaks = "1 day", date_labels = "%d %b",
+                              date_minor_breaks = "1 hour",
+                              guide = ggplot2::guide_axis(minor.ticks = TRUE)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0.08)) +
     ggplot2::scale_colour_manual(values = colours, name = NULL) +
     ggplot2::labs(title = paste(zone, "· recent and published hourly prices"),
                    x = "Copenhagen date", y = "DKK/kWh",
-                   caption = "Dotted line: start of snapshot date. Published future prices are not a forecast.") +
-    plot_theme()
+                   caption = "Hourly ticks · dotted line: start of snapshot date. Published future prices are not a forecast.") +
+    plot_theme() +
+    ggplot2::theme(axis.ticks.x = ggplot2::element_line(colour = "#a9bbb9"),
+                   axis.minor.ticks.x.bottom = ggplot2::element_line(colour = "#a9bbb9"))
 }
 
 plot_heatmap <- function(snapshot, zone = "DK2") {

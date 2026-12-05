@@ -64,10 +64,13 @@ The explicit Quarto render list contains four pages. Jupyter notebooks are
 exploratory companions excluded from publication; see
 [notebook instructions](notebooks/README.md).
 
-## Deployment and morning delivery
+## Deployment and twice-daily delivery
 
-Pages publication and notification are independent workflows, both targeting
-**05:00 Europe/Copenhagen**. Prepared free external cron jobs retry at 05:15 and
+Pages publication and notification are independent workflows. Pages targets
+**05:00 Europe/Copenhagen**; Pushover targets **05:00 and 18:00 Europe/Copenhagen**
+(CET in winter, CEST in summer). Each notification slot has its own delivery record.
+Evening native attempts run at 18:00, 18:17 and 18:37, with hourly recovery thereafter. Prepared free external cron jobs retry at
+05:15 and
 05:30; native GitHub schedules attempt 05:00, 05:17 and 05:37, with further
 morning and hourly recovery. GitHub may delay or drop scheduled runs. Early and completed invocations
 exit promptly without waiting for a clock time.
@@ -111,3 +114,6 @@ settings, never in source or notebook outputs. See [SECURITY.md](SECURITY.md).
 
 Publication and notifications focus on DK2. Shared analysis and legacy exploratory
 notebooks retain both zones; former West publication links redirect to East Denmark.
+
+Daily price charts label every physical hour, with CET/CEST labels for repeated
+autumn hours. The multi-day overview uses hourly ticks and daily date labels.

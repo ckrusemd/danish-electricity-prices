@@ -19,6 +19,10 @@ import zipfile
 from zoneinfo import ZoneInfo
 
 BRANCH = "electricity-notification-state"
+SLOTS = ("morning", "evening")
+LEGACY_SLOTS = ("morning", "afternoon", "evening")
+SLOT_HOURS = {"morning": 5, "evening": 18}
+
 STATE_FILES = ("delivery-state.json", "notification-state.json", "delivery_state", "last_notification_date")
 
 
@@ -55,7 +59,7 @@ def normalize(files):
         if not isinstance(deliveries, dict):
             raise StateError("Missing notification deliveries")
         for key, record in deliveries.items():
-            if key in ("morning", "afternoon"):
+            if key in LEGACY_SLOTS:
                 records = [(key, record)]
             else:
                 valid_date(key)
@@ -63,7 +67,7 @@ def normalize(files):
                     raise StateError("Invalid legacy deliveries")
                 records = []
                 for slot, item in record.items():
-                    if slot not in ("morning", "afternoon") or not isinstance(item, dict):
+                    if slot not in LEGACY_SLOTS or not isinstance(item, dict):
                         raise StateError("Invalid legacy delivery")
                     records.append((slot, dict(item, date=key)))
             for slot, item in records:
@@ -80,7 +84,7 @@ def normalize(files):
             if not text_field(key) or not isinstance(item, dict):
                 raise StateError("Invalid attempt record")
             valid_date(item.get("date"))
-            if item.get("slot") != "morning" or item.get("status") not in ("pending", "accepted", "ambiguous", "rejected"):
+            if item.get("slot") not in SLOTS or item.get("status") not in ("pending", "accepted", "ambiguous", "rejected"):
                 raise StateError("Invalid attempt status or slot")
             for field in ("run_id", "artifact_name"):
                 if not text_field(item.get(field)):
@@ -100,7 +104,7 @@ def normalize(files):
             records = []
             for line in value.splitlines():
                 parts = line.split("=", 1)
-                if len(parts) != 2 or parts[0] not in ("morning", "afternoon"):
+                if len(parts) != 2 or parts[0] not in LEGACY_SLOTS:
                     raise StateError("Corrupt legacy delivery state")
                 records.append((parts[0], valid_date(parts[1])))
             if not records:
@@ -188,18 +192,18 @@ class Journal:
         except (KeyError, TypeError):
             raise StateError("Invalid GitHub state write response") from None
 
-    def claim(self, date, attempt, run_id, artifact):
+    def claim(self, date, attempt, run_id, artifact, slot="morning"):
         state = self.load()
-        decision = admission(state, date)
+        decision = admission(state, date, slot)
         if decision["action"] != "send":
             raise StateError("Date/slot was already claimed; POST blocked")
         if not all(text_field(x) for x in (attempt, run_id, artifact)):
             raise StateError("Invalid attempt metadata")
         if attempt in state["attempts"]:
             raise StateError("Attempt identifier already used; journal history preserved")
-        state["attempts"][attempt] = {"date": valid_date(date), "slot": "morning", "status": "pending",
+        state["attempts"][attempt] = {"date": valid_date(date), "slot": slot, "status": "pending",
                                      "run_id": run_id, "artifact_name": artifact}
-        self.save("Claim morning notification for " + date)
+        self.save("Claim " + slot + " notification for " + date)
 
     def accept(self, receipt):
         validate_receipt(receipt)
@@ -210,11 +214,12 @@ class Journal:
         if item["status"] == "accepted" and item["request"] != receipt["request"]:
             raise StateError("Conflicting accepted receipts")
         item.update(status="accepted", request=receipt["request"])
-        old = state["deliveries"].get("morning", {})
+        slot = receipt["slot"]
+        old = state["deliveries"].get(slot, {})
         if old.get("date", "") <= receipt["date"]:
-            state["deliveries"]["morning"] = {"date": receipt["date"], "pushover_request_id": receipt["request"],
+            state["deliveries"][slot] = {"date": receipt["date"], "pushover_request_id": receipt["request"],
                                                "run_id": item["run_id"], "attempt": receipt["attempt"]}
-        self.save("Accept morning notification for " + receipt["date"])
+        self.save("Accept " + slot + " notification for " + receipt["date"])
 
     def reject(self, attempt):
         state = self.load()
@@ -261,37 +266,41 @@ class Journal:
 
 
 def validate_receipt(receipt):
-    if not isinstance(receipt, dict) or receipt.get("status") != 1 or receipt.get("slot") != "morning":
+    if not isinstance(receipt, dict) or receipt.get("status") != 1 or receipt.get("slot") not in SLOTS:
         raise StateError("Invalid accepted receipt")
     valid_date(receipt.get("date"))
     if not text_field(receipt.get("attempt")) or not text_field(receipt.get("request")):
         raise StateError("Incomplete accepted receipt")
 
 
-def admission(state, date):
+def admission(state, date, slot="morning"):
     valid_date(date)
-    if state["deliveries"].get("morning", {}).get("date", "") >= date:
+    if slot not in SLOTS:
+        raise StateError("Unknown notification slot")
+    if state["deliveries"].get(slot, {}).get("date", "") >= date:
         return {"action": "skip", "reason": "already-sent"}
     # Any unresolved attempt blocks later dates as well: a lost response must
     # never be silently forgotten at midnight.
     for attempt, item in state["attempts"].items():
-        if item["status"] in ("pending", "ambiguous") or (item["status"] == "accepted" and item["date"] == date):
+        if item["status"] in ("pending", "ambiguous") or (item["status"] == "accepted" and item["date"] == date and item["slot"] == slot):
             return {"action": "recover", "attempt": attempt, "reason": "receipt-recovery"}
     return {"action": "send", "reason": "eligible"}
 
 
 def gate(now, scheduled=True, force=False, slot="morning", journal=None):
-    if slot != "morning":
-        raise StateError("Electricity supports the morning slot only")
     local = now.astimezone(ZoneInfo("Europe/Copenhagen"))
+    if slot == "auto":
+        slot = "evening" if local.hour >= 18 else "morning"
+    if slot not in SLOTS:
+        raise StateError("Unknown notification slot")
     result = {"date": local.date().isoformat(), "slot": slot, "record_daily": "true" if scheduled else "false"}
-    if scheduled and local.hour < 5:
-        return dict(result, action="skip", reason="before-05:00")
+    if scheduled and local.hour < SLOT_HOURS[slot]:
+        return dict(result, action="skip", reason="before-%02d:00" % SLOT_HOURS[slot])
     if force and not scheduled:
         return dict(result, action="send", reason="manual-force")
     if not scheduled:
         return dict(result, action="skip", reason="manual-force-required")
-    return dict(result, **admission(journal.load(), result["date"]))
+    return dict(result, **admission(journal.load(), result["date"], slot))
 
 
 def main():
@@ -300,6 +309,7 @@ def main():
     parser.add_argument("--date", default=os.environ.get("NOTIFICATION_DATE"))
     parser.add_argument("--attempt", default=os.environ.get("NOTIFICATION_ATTEMPT"))
     parser.add_argument("--receipt", default="pushover-result.json")
+    parser.add_argument("--slot", choices=SLOTS, default=os.environ.get("NOTIFICATION_SLOT", "morning"))
     args = parser.parse_args()
     journal = Journal(os.environ.get("GITHUB_REPOSITORY", "ckrusemd/danish-electricity-prices"))
     if args.command == "gate":
@@ -312,9 +322,9 @@ def main():
             with open(output, "a", encoding="utf-8") as handle:
                 for key, value in result.items():
                     handle.write(f"{key}={value}\n")
-        print("Notification gate: " + result["reason"] + " date=" + result["date"])
+        print("Notification gate: " + result["reason"] + " date=" + result["date"] + " slot=" + result["slot"])
     elif args.command == "pending":
-        journal.claim(args.date, args.attempt, os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("NOTIFICATION_ARTIFACT", ""))
+        journal.claim(args.date, args.attempt, os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("NOTIFICATION_ARTIFACT", ""), slot=args.slot)
     elif args.command == "accepted":
         with open(args.receipt, encoding="utf-8") as handle:
             journal.accept(json.load(handle))
@@ -326,9 +336,9 @@ def main():
     else:
         day = dt.datetime.now(ZoneInfo("Europe/Copenhagen")).date().isoformat()
         state = journal.load()
-        if state["deliveries"].get("morning", {}).get("date") != day:
-            raise StateError("No confirmed morning delivery for today")
-        print("Confirmed morning delivery for " + day)
+        if state["deliveries"].get(args.slot, {}).get("date") != day:
+            raise StateError("No confirmed " + args.slot + " delivery for today")
+        print("Confirmed " + args.slot + " delivery for " + day)
 
 
 if __name__ == "__main__":

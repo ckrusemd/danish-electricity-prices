@@ -1,3 +1,4 @@
+source("R/utils.R")
 source("scripts/notification-content.R")
 source("scripts/notification-delivery.R")
 assert_error <- function(expression, pattern) {
@@ -52,6 +53,10 @@ for (day in c("2026-03-29", "2026-10-25", "2026-10-11")) {
   expected <- c("2026-03-29" = 92L, "2026-10-25" = 100L, "2026-10-11" = 96L)[[day]]
   stopifnot(nrow(snapshot$summaries$DK2$quarter_today) == expected,
             all(diff(as.numeric(snapshot$summaries$DK2$quarter_today$TimeUTC)) == 900))
+  hours <- snapshot$summaries$DK2$quarter_today$TimeUTC[seq(1L, expected, by = 4L)]
+  labels <- price_hour_labels(hours)
+  stopifnot(length(labels) == expected / 4L, !anyDuplicated(labels))
+  if (day == "2026-10-25") stopifnot(all(c("02:00 CEST", "02:00 CET") %in% labels))
   snapshot$summaries$DK1 <- NULL
   graph <- notification_graph(snapshot)
   stopifnot(file.info(graph)$size > 1000, file.info(graph)$size <= 5 * 1024^2)
@@ -66,6 +71,11 @@ journal <- function(command) { events <<- c(events, command) }
 save <- function(receipt) { events <<- c(events, "save"); stopifnot(receipt$date == "2026-10-11") }
 send <- function(post_fn = post, journal_fn = journal, daily = TRUE, message = "fixture")
   notification_deliver(message, graph, "2026-10-11", "123-1", daily, post_fn, journal_fn, save)
+evening_receipt <- NULL
+notification_deliver("fixture", graph, "2026-10-11", "evening-1", TRUE, post, journal,
+  function(receipt) evening_receipt <<- receipt, slot = "evening")
+stopifnot(evening_receipt$slot == "evening")
+events <- character()
 send()
 stopifnot(identical(events, c("pending", "POST", "save", "accepted")))
 events <- character()

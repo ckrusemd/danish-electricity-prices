@@ -47,7 +47,7 @@ notification_body <- function(snapshot) {
 notification_graph <- function(snapshot, path = tempfile(fileext = ".png")) {
   grDevices::png(path, width = 1200, height = 800, res = 150)
   on.exit(grDevices::dev.off(), add = TRUE)
-  graphics::par(mar = c(4, 4, 5, 1))
+  graphics::par(mar = c(6, 4, 5, 1))
   colours <- c(DK2 = "#ea580c")
   for (zone in names(colours)) {
     today <- snapshot$summaries[[zone]]$quarter_today
@@ -75,8 +75,9 @@ notification_graph <- function(snapshot, path = tempfile(fileext = ".png")) {
       col = grDevices::adjustcolor(colours[[zone]], alpha.f = 0.16), border = NA)
     graphics::lines(x, overlay$median, lty = 2, col = colours[[zone]])
     graphics::lines(x, today$SpotPriceDKK, lwd = 2, col = colours[[zone]])
-    ticks <- seq(1L, nrow(today), by = 12L)
-    graphics::axis(1, at = x[ticks], labels = format(today$TimeDK[ticks], "%H:%M %Z", tz = "Europe/Copenhagen"), cex.axis = 0.9)
+    ticks <- which(as.numeric(today$TimeUTC) %% 3600 == 0)
+    graphics::axis(1, at = x[ticks], labels = price_hour_labels(today$TimeUTC[ticks]),
+                   las = 2, cex.axis = 0.9, gap.axis = 0)
     graphics::legend("top", inset = c(0, -0.14), xpd = NA, horiz = TRUE, c("Today", "30-day median", "Middle 50%"),
       lty = c(1, 2, 1), col = c(colours[[zone]], colours[[zone]], grDevices::adjustcolor(colours[[zone]], alpha.f = 0.3)),
       bty = "n", cex = 0.9)

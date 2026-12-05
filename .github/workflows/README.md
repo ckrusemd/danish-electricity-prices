@@ -27,7 +27,11 @@ daily publication. Failure leaves the last successful site available.
 ## Notification
 
 `daily-pushover.yml` has a lightweight admission gate and a delivery job.
-Early or accepted invocations use only the gate. Preparation excludes weather,
+It delivers at 05:00 and 18:00 Copenhagen time (CET/CEST), with independent
+`morning` and `evening` journal slots. Native scheduled runs select the evening
+slot from 18:00; explicit dispatches select their requested slot. Evening
+attempts run at 18:00, 18:17, 18:37 and hourly at :37 until 23:37.
+Early or accepted invocations use only the gate for their selected slot. Preparation excludes weather,
 so weather or Pages failures do not block notification.
 
 A green workflow with skipped downstream jobs does not prove publication or

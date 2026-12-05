@@ -1,8 +1,12 @@
-# Morning publication and notification operations
+# Publication and twice-daily notification operations
 
-The two `cron-job-*.json` files are **disabled templates**, with placeholders
+The `cron-job-*.json` files are **disabled templates**, with placeholders
 only. Nothing in this directory activates a service or sends a notification.
-Each template dispatches its own workflow at **05:00, 05:15, and 05:30 in
+The optional `cron-job-notify-evening.json` template dispatches the evening slot
+at 18:00, 18:15 and 18:30 Copenhagen time; it requires separate activation.
+Native Actions already attempts evening delivery at 18:00, 18:17 and 18:37.
+The morning and evening slots retain independent accepted-delivery records.
+The morning templates dispatch their workflows at **05:00, 05:15, and 05:30 in
 Europe/Copenhagen**, including daylight saving time. The 05:15 and 05:30 calls
 are later admission/recovery opportunities; they are not Pushover POST retries.
 Native Actions schedules attempt 05:00, 05:17 and 05:37, then minutes 17/37
@@ -13,7 +17,7 @@ or already delivered notification exits after one
 lightweight gate job. An eligible notification uses only gate and delivery jobs.
 
 After integration and reviewing rollout, use cron-job.org's free
-tier to create the two jobs from these templates. Replace
+tier to create the desired jobs from these templates. Replace
 `<REPOSITORY_ACTIONS_WRITE_PAT>` **inside the service**, never in a tracked file,
 with a fine-grained GitHub PAT restricted to
 `ckrusemd/danish-electricity-prices`, repository **Actions: write** permission,
@@ -104,11 +108,12 @@ For an intentional manual notification, dispatch with `force_send: true` and
 `scheduled_delivery: false`. It bypasses the daily lock and writes no pending
 or daily record; accepted-unrecorded-manual is a successful expected outcome.
 Scheduled delivery always respects the 05:00 gate and journal, even if the
-force flag is set. Electricity supports the morning slot only.
+force flag is set. Electricity supports `morning` (05:00) and `evening` (18:00), using
+Copenhagen time (CET in winter, CEST in summer).
 
 ## Local and offline checks
 
-`bash scripts/dispatch-daily-pushover.sh morning` makes one electricity
+`bash scripts/dispatch-daily-pushover.sh morning` (or `evening`) makes one electricity
 workflow dispatch and exits. It does not sleep, poll, watch, or dispatch the
 weather repository. `--verify` checks present state once, for today's
 Copenhagen date, using the local `gh` credential store; it does not wait for
@@ -146,3 +151,7 @@ References: [GitHub dispatch API](https://docs.github.com/en/rest/actions/workfl
 [timezone-aware schedules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule),
 [cron-job.org API](https://docs.cron-job.org/rest-api.html), and
 [Pushover limits and responses](https://pushover.net/api).
+
+To check the evening journal without dispatching, run
+`python3 scripts/notification-state.py verify --slot evening` with authorized
+GitHub access in the environment.

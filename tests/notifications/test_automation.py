@@ -38,12 +38,12 @@ class AutomationTests(unittest.TestCase):
 
     def test_disabled_scheduler_templates_and_workflow_contract(self):
         import yaml
-        for filename, workflow in (("cron-job-notify.json", "daily-pushover.yml"), ("cron-job-publish.json", "deploy-pages.yml")):
+        for filename, workflow in (("cron-job-notify.json", "daily-pushover.yml"), ("cron-job-notify-evening.json", "daily-pushover.yml"), ("cron-job-publish.json", "deploy-pages.yml")):
             job = json.loads((ROOT / "ops" / filename).read_text())["job"]
             self.assertFalse(job["enabled"])
             self.assertFalse(job["saveResponses"])
             self.assertEqual(job["schedule"]["timezone"], "Europe/Copenhagen")
-            self.assertEqual((job["schedule"]["hours"], job["schedule"]["minutes"]), ([5], [0, 15, 30]))
+            self.assertEqual((job["schedule"]["hours"], job["schedule"]["minutes"]), ([18] if "evening" in filename else [5], [0, 15, 30]))
             self.assertEqual(job["extendedData"]["headers"]["X-GitHub-Api-Version"], "2026-03-10")
             self.assertIn("<REPOSITORY_ACTIONS_WRITE_PAT>", job["extendedData"]["headers"]["Authorization"])
             body = json.loads(job["extendedData"]["body"])
@@ -61,7 +61,13 @@ class AutomationTests(unittest.TestCase):
         for filename in ("daily-pushover.yml", "deploy-pages.yml"):
             definition = yaml.safe_load((ROOT / ".github/workflows" / filename).read_text())
             on = definition.get("on", definition.get(True))
-            self.assertEqual(on["schedule"], expected_schedule)
+            schedules = expected_schedule.copy()
+            if filename == "daily-pushover.yml":
+                schedules.insert(2, {"cron": "0,17 18 * * *", "timezone": "Europe/Copenhagen"})
+                self.assertEqual(on["workflow_dispatch"]["inputs"]["delivery_slot"]["options"], ["morning", "evening"])
+                self.assertIn("'auto'", definition["jobs"]["gate"]["steps"][1]["env"]["REQUESTED_SLOT"])
+                self.assertIn("NOTIFICATION_SLOT", definition["jobs"]["delivery"]["env"])
+            self.assertEqual(on["schedule"], schedules)
             runs = "\n".join(step.get("run", "") for job in definition["jobs"].values()
                              for step in job.get("steps", []))
             self.assertNotRegex(runs, r"\bsleep\b|\bwait_seconds\b|\btarget_epoch\b")
@@ -90,9 +96,12 @@ class AutomationTests(unittest.TestCase):
             self.assertEqual(len(lines), 1)
             self.assertTrue(lines[0].startswith("workflow run daily-pushover.yml"))
             self.assertNotIn("weather", lines[0])
+            result = subprocess.run(["bash", str(ROOT / "scripts/dispatch-daily-pushover.sh"), "evening"], env=env, capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0)
+            self.assertIn("delivery_slot=evening", log.read_text().splitlines()[1])
             result = subprocess.run(["bash", str(ROOT / "scripts/dispatch-daily-pushover.sh"), "afternoon"], env=env, capture_output=True, timeout=5)
             self.assertEqual(result.returncode, 2)
-            self.assertEqual(len(log.read_text().splitlines()), 1)
+            self.assertEqual(len(log.read_text().splitlines()), 2)
 
     def test_scanner_notebooks_history_redaction_and_errors(self):
         # All generated objects are confined to a disposable fixture repository.

@@ -177,6 +177,52 @@ class NotificationStateTests(unittest.TestCase):
         self.assertEqual(state.admission(self.journal.load(), "2026-10-11")["action"], "skip")
         self.assertFalse(any("messages.json" in call[1] for call in self.http.calls))
 
+    def test_evening_admission_tracks_local_time_and_slots_independently(self):
+        self.claim()
+        self.journal.accept(self.receipt())
+        for moment, action in [
+            ("2026-03-29T15:59:00+00:00", "skip"),
+            ("2026-03-29T16:00:00+00:00", "send"),
+            ("2026-10-25T16:59:00+00:00", "skip"),
+            ("2026-10-25T17:00:00+00:00", "send"),
+        ]:
+            result = state.gate(dt.datetime.fromisoformat(moment), slot="evening", journal=self.journal)
+            self.assertEqual(result["action"], action)
+        morning = state.gate(dt.datetime.fromisoformat("2026-10-11T15:59:00+00:00"), slot="auto", journal=self.journal)
+        self.assertEqual((morning["slot"], morning["action"]), ("morning", "skip"))
+        result = state.gate(dt.datetime.fromisoformat("2026-10-11T16:00:00+00:00"), slot="auto", journal=self.journal)
+        self.assertEqual((result["slot"], result["action"]), ("evening", "send"))
+        self.journal.claim("2026-10-11", "evening-1", "124", "evening-receipt", slot="evening")
+        with self.assertRaises(state.StateError):
+            self.journal.claim("2026-10-11", "evening-2", "125", "duplicate", slot="evening")
+        self.journal.accept(dict(self.receipt(), attempt="evening-1", slot="evening"))
+        loaded = self.journal.load()
+        for slot in ("morning", "evening"):
+            self.assertEqual(loaded["deliveries"][slot]["date"], "2026-10-11")
+            self.assertEqual(state.admission(loaded, "2026-10-11", slot)["action"], "skip")
+        self.assertEqual(state.admission(loaded, "2026-10-12", "evening")["action"], "send")
+
+    def test_evening_receipt_recovery_and_mismatched_slot(self):
+        self.journal.claim("2026-10-11", "evening-1", "123", "evening-artifact", slot="evening")
+        receipt = dict(self.receipt(), attempt="evening-1", slot="evening")
+        with self.assertRaises(state.StateError):
+            self.journal.accept(dict(receipt, slot="morning"))
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("pushover-result.json", json.dumps(receipt))
+        self.http.archive = buffer.getvalue()
+        self.http.artifacts = {"total_count": 1, "artifacts": [{"id": 42, "name": "evening-artifact", "expired": False}]}
+        self.journal.recover("evening-1")
+        loaded = self.journal.load()
+        self.assertEqual(state.admission(loaded, "2026-10-11", "evening")["action"], "skip")
+        self.assertEqual(state.admission(loaded, "2026-10-11", "morning")["action"], "send")
+
+    def test_pending_morning_blocks_evening_until_receipt_review(self):
+        self.claim()
+        self.assertEqual(state.admission(self.journal.load(), "2026-10-11", "evening")["action"], "recover")
+        self.journal.accept(self.receipt())
+        self.assertEqual(state.admission(self.journal.load(), "2026-10-11", "evening")["action"], "send")
+
     def test_transport_http_errors_and_json_header(self):
         with patch.dict("os.environ", {"GH_TOKEN": "fixture"}):
             opener = unittest.mock.Mock()

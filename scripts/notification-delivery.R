@@ -1,6 +1,8 @@
 # Injected transport/journal functions keep delivery policy testable offline.
 notification_deliver <- function(body, graph, date, attempt, record_daily,
-                                 post, journal, save_receipt) {
+                                 post, journal, save_receipt, slot = "morning") {
+  if (length(slot) != 1L || !slot %in% c("morning", "evening"))
+    stop("Unknown notification slot", call. = FALSE)
   if (nchar(body, type = "chars") > 1024L) stop("Notification exceeds 1024 characters", call. = FALSE)
   if (is.na(file.info(graph)$size) || file.info(graph)$size > 5 * 1024^2)
     stop("Attachment exceeds 5 MiB", call. = FALSE)
@@ -19,7 +21,7 @@ notification_deliver <- function(body, graph, date, attempt, record_daily,
       !is.character(receipt$request) || length(receipt$request) != 1L ||
       nchar(receipt$request) > 300L || !grepl("^[A-Za-z0-9_-]+$", receipt$request))
     stop("Pushover acceptance is ambiguous; review pending attempt, do not resend", call. = FALSE)
-  result <- list(status = 1L, request = receipt$request, date = date, slot = "morning",
+  result <- list(status = 1L, request = receipt$request, date = date, slot = slot,
                  attempt = if (nzchar(attempt)) attempt else "manual", record_daily = record_daily)
   save_receipt(result)
   if (record_daily) journal("accepted")

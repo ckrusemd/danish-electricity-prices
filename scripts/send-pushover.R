@@ -37,6 +37,7 @@ state_command <- function(command, receipt = NULL) {
 }
 result_path <- Sys.getenv("PUSHOVER_RESULT_FILE", "pushover-result.json")
 notification_deliver(body, graph, admitted_date, attempt, record_daily,
+  slot = Sys.getenv("NOTIFICATION_SLOT", "morning"),
   post = function() {
     response <- httr::POST("https://api.pushover.net/1/messages.json",
       body = list(token = app_token, user = user_key, message = body,

@@ -145,3 +145,12 @@ write_input_cache <- function(path, provider, key, data, start, end) {
   write_rds_atomic(list(cache_version = electricity_cache_version, provider = provider,
                        key = key, start = utc_time(start), end = utc_time(end), data = data), path)
 }
+
+# Label every physical hour; distinguish the repeated autumn clock hour.
+price_hour_labels <- function(time) {
+  labels <- format(time, "%H:%M", tz = "Europe/Copenhagen")
+  day_hour <- format(time, "%Y-%m-%d %H", tz = "Europe/Copenhagen")
+  repeated <- duplicated(day_hour) | duplicated(day_hour, fromLast = TRUE)
+  labels[repeated] <- format(time[repeated], "%H:%M %Z", tz = "Europe/Copenhagen")
+  labels
+}

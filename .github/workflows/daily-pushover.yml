@@ -1,17 +1,17 @@
 name: Daily Pushover electricity
-run-name: Electricity Pushover • ${{ inputs.delivery_slot || 'morning' }} • ${{ inputs.dispatch_id || github.run_id }}
+run-name: Electricity Pushover • ${{ inputs.delivery_slot || 'auto' }} • ${{ inputs.dispatch_id || github.run_id }}
 
 on:
   workflow_dispatch:
     inputs:
       delivery_slot:
-        description: Electricity supports the morning slot only
+        description: Delivery at 05:00 or 18:00 Copenhagen time
         required: true
         default: morning
         type: choice
-        options: [morning]
+        options: [morning, evening]
       scheduled_delivery:
-        description: Respect 05:00 Copenhagen admission and the daily journal
+        description: Respect the selected Copenhagen delivery time and slot journal
         required: true
         default: true
         type: boolean
@@ -37,6 +37,8 @@ on:
       timezone: Europe/Copenhagen
     - cron: "17,37 6-8 * * *"
       timezone: Europe/Copenhagen
+    - cron: "0,17 18 * * *"
+      timezone: Europe/Copenhagen
     - cron: "37 9-23 * * *"
       timezone: Europe/Copenhagen
 
@@ -44,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: electricity-pushover-morning
+  group: electricity-pushover
   cancel-in-progress: false
 
 jobs:
@@ -64,11 +66,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
-      - name: Admit morning delivery or receipt recovery
+      - name: Admit selected delivery or receipt recovery
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          REQUESTED_SLOT: ${{ inputs.delivery_slot || 'morning' }}
+          REQUESTED_SLOT: ${{ inputs.delivery_slot || 'auto' }}
           SCHEDULED_DELIVERY: ${{ github.event_name == 'schedule' || inputs.scheduled_delivery == true }}
           FORCE_SEND: ${{ inputs.force_send || false }}
         run: python3 scripts/notification-state.py gate
@@ -84,8 +86,9 @@ jobs:
           GATE_ACTION: ${{ steps.gate.outputs.action }}
           GATE_REASON: ${{ steps.gate.outputs.reason }}
           GATE_DATE: ${{ steps.gate.outputs.date }}
+          GATE_SLOT: ${{ steps.gate.outputs.slot }}
         run: |
-          echo "Notification gate: action=$GATE_ACTION reason=$GATE_REASON date=$GATE_DATE gate=$GATE_OUTCOME environment=$IMAGE_OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "Notification gate: action=$GATE_ACTION reason=$GATE_REASON date=$GATE_DATE slot=$GATE_SLOT gate=$GATE_OUTCOME environment=$IMAGE_OUTCOME" | tee -a "$GITHUB_STEP_SUMMARY"
           if [ "$GATE_ACTION" = skip ]; then
             echo "Skipped: this successful gate did not send a notification." | tee -a "$GITHUB_STEP_SUMMARY"
           fi
@@ -105,6 +108,7 @@ jobs:
       options: --user root
     env:
       GH_TOKEN: ${{ github.token }}
+      NOTIFICATION_SLOT: ${{ needs.gate.outputs.slot }}
       NOTIFICATION_DATE: ${{ needs.gate.outputs.date }}
       NOTIFICATION_RECORD_DAILY: ${{ needs.gate.outputs.record_daily }}
       NOTIFICATION_ATTEMPT: ${{ needs.gate.outputs.attempt || format('{0}-{1}', github.run_id, github.run_attempt) }}
