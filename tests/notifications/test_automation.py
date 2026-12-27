@@ -108,6 +108,23 @@ class AutomationTests(unittest.TestCase):
         self.assertNotIn("if", check)
         self.assertNotIn("continue-on-error", check)
 
+    def test_offline_ci_reuses_only_an_exact_environment_and_keeps_all_checks(self):
+        import yaml
+        steps = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]["offline"]["steps"]
+        resolve = next(s for s in steps if s.get("id") == "environment")
+        self.assertIn("scripts/environment-fingerprint.sh", resolve["run"])
+        self.assertIn('"$repository:env-$hash"', resolve["run"])
+        self.assertIn('"$status" != 3', resolve["run"])
+        self.assertIn('"image=$repository@$digest"', resolve["run"])
+        build = next(s for s in steps if s.get("uses", "").startswith("docker/build-push-action@"))
+        self.assertEqual(build["if"], "steps.environment.outputs.mode == 'cold'")
+        self.assertFalse(build["with"]["push"])
+        tests = next(s for s in steps if s.get("name") == "Fixture data, tests, notebook Run All, render and notification dry-run")
+        self.assertNotIn("if", tests)
+        for check in ("--network none", "scripts/verify-environment.R --image", "find tests", "scripts/check-notebooks.R",
+                      "quarto render", "scripts/site-check.R --rendered", "scripts/send-pushover.R --dry-run"):
+            self.assertIn(check, tests["run"])
+
     def test_dispatcher_makes_one_call_and_exits(self):
         with tempfile.TemporaryDirectory() as directory:
             fake = pathlib.Path(directory) / "gh"

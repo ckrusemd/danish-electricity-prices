@@ -134,3 +134,8 @@ including 25 seconds pulling/verifying the already published image, before a
 ([run 52053990079](https://github.com/ckrusemd/danish-electricity-prices/actions/runs/52053990079)).
 Compare full admitted publications rather than the short already-published
 schedule-gate runs when measuring this improvement.
+
+Offline CI uses the same exact-fingerprint lookup. An existing immutable image
+runs the complete network-disabled suite directly; a missing environment tag
+still builds a local candidate without publishing it. Registry/authentication
+errors remain failures rather than silently triggering an expensive rebuild.
