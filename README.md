@@ -120,8 +120,8 @@ autumn hours. The multi-day overview uses hourly ticks and daily date labels.
 
 ## Publication startup performance
 
-Pages resolves a matching immutable environment before starting the build. For
-a warm image, the complete runtime/fingerprint and deployment tests execute in
+Pages resolves a matching immutable environment in the scheduling job. A warm
+match skips the separate environment runner entirely. The complete runtime/fingerprint and deployment tests execute in
 the build container, before preparing data or rendering, rather than pulling
 and checking the same image on two separate runners. Cold candidates still run
 all environment and fixture-page checks before publication. Other callers keep

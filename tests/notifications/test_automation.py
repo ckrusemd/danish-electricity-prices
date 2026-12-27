@@ -107,6 +107,18 @@ class AutomationTests(unittest.TestCase):
         self.assertLess(build.index(check), data_step)
         self.assertNotIn("if", check)
         self.assertNotIn("continue-on-error", check)
+        gate = pages["jobs"]["schedule-gate"]
+        resolve = next(s for s in gate["steps"] if s.get("id") == "environment")
+        self.assertEqual(resolve["if"], "steps.gate.outputs.deploy == 'true'")
+        self.assertIn('"$repository:env-$hash"', resolve["run"])
+        self.assertIn('"$status" != 3', resolve["run"])
+        self.assertIn("build_mode == 'cold'", pages["jobs"]["environment"]["if"])
+        admission = pages["jobs"]["build"]["if"]
+        for condition in ("always()", "!cancelled()", "needs.schedule-gate.result == 'success'",
+                          "needs.environment.result == 'skipped'", "needs.environment.result == 'success'"):
+            self.assertIn(condition, admission)
+        self.assertIn("needs.schedule-gate.outputs.image || needs.environment.outputs.image",
+                      pages["jobs"]["build"]["container"]["image"])
 
     def test_offline_ci_reuses_only_an_exact_environment_and_keeps_all_checks(self):
         import yaml
@@ -124,6 +136,36 @@ class AutomationTests(unittest.TestCase):
         for check in ("--network none", "scripts/verify-environment.R --image", "find tests", "scripts/check-notebooks.R",
                       "quarto render", "scripts/site-check.R --rendered", "scripts/send-pushover.R --dry-run"):
             self.assertIn(check, tests["run"])
+
+    def test_publication_admission_for_warm_cold_failed_and_cancelled_jobs(self):
+        import ast
+        import yaml
+        expression = yaml.safe_load((ROOT / ".github/workflows/deploy-pages.yml").read_text())["jobs"]["build"]["if"]
+        def admitted(gate="success", deploy="true", mode="warm", environment="skipped", cancelled=False):
+            values = {
+                "needs.schedule-gate.result": gate,
+                "needs.schedule-gate.outputs.deploy": deploy,
+                "needs.schedule-gate.outputs.build_mode": mode,
+                "needs.environment.result": environment,
+            }
+            source = expression.replace("always()", "True").replace("cancelled()", repr(cancelled))
+            for key, value in values.items():
+                source = source.replace(key, repr(value))
+            source = source.replace("&&", " and ").replace("||", " or ").replace("!", "not ")
+            tree = ast.parse("(" + source + ")", mode="eval")
+            allowed = (ast.Expression, ast.BoolOp, ast.UnaryOp, ast.Compare, ast.Constant, ast.And, ast.Or, ast.Not, ast.Eq)
+            self.assertTrue(all(isinstance(node, allowed) for node in ast.walk(tree)))
+            return eval(compile(tree, "workflow-admission", "eval"), {"__builtins__": {}})
+        self.assertTrue(admitted())
+        self.assertTrue(admitted(mode="cold", environment="success"))
+        for state in ("failure", "cancelled", "skipped"):
+            self.assertFalse(admitted(gate=state))
+        for state in ("failure", "cancelled", "skipped"):
+            self.assertFalse(admitted(mode="cold", environment=state))
+        self.assertFalse(admitted(deploy="false"))
+        self.assertFalse(admitted(cancelled=True))
+        self.assertFalse(admitted(mode=""))
+        self.assertFalse(admitted(environment="failure"))
 
     def test_dispatcher_makes_one_call_and_exits(self):
         with tempfile.TemporaryDirectory() as directory:
