@@ -52,6 +52,9 @@ jobs:
       deploy: ${{ steps.gate.outputs.deploy }}
       date: ${{ steps.gate.outputs.date }}
       daily: ${{ steps.gate.outputs.daily }}
+      image: ${{ steps.environment.outputs.image }}
+      environment_hash: ${{ steps.environment.outputs.hash }}
+      build_mode: ${{ steps.environment.outputs.mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Check shared Copenhagen daily state
@@ -71,6 +74,26 @@ jobs:
           bash scripts/environment-pages-gate.sh "$last_date" | tee -a "$GITHUB_OUTPUT"
           echo "last_deployment_date=$last_date" >> "$GITHUB_STEP_SUMMARY"
           echo "trigger_source=$TRIGGER_SOURCE" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resolve an existing immutable environment without another runner
+        id: environment
+        if: steps.gate.outputs.deploy == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          hash=$(bash scripts/environment-fingerprint.sh)
+          repository=ghcr.io/ckrusemd/danish-electricity-prices-r
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+          if digest=$(bash scripts/environment-resolve.sh "$repository:env-$hash"); then
+            echo "image=$repository@$digest" >> "$GITHUB_OUTPUT"
+            echo "mode=warm" >> "$GITHUB_OUTPUT"
+          else
+            status=$?
+            if [[ "$status" != 3 ]]; then
+              echo '::error::Environment lookup failed; refusing to hide registry errors as a cache miss.'
+              exit "$status"
+            fi
+            echo 'mode=cold' >> "$GITHUB_OUTPUT"
+          fi
       - name: Report whether publication was admitted
         env:
           ADMITTED: ${{ steps.gate.outputs.deploy }}
@@ -83,7 +106,7 @@ jobs:
 
   environment:
     needs: schedule-gate
-    if: needs.schedule-gate.outputs.deploy == 'true'
+    if: needs.schedule-gate.outputs.deploy == 'true' && needs.schedule-gate.outputs.build_mode == 'cold'
     uses: ./.github/workflows/build-container.yml
     with:
       defer_warm_verification: true
@@ -93,13 +116,20 @@ jobs:
 
   build:
     needs: [schedule-gate, environment]
+    # A warm publication deliberately skips the image-build job. A failed gate
+    # or cold build must still prevent rendering, including on registry errors.
+    if: >-
+      always() && !cancelled() && needs.schedule-gate.result == 'success' &&
+      needs.schedule-gate.outputs.deploy == 'true' &&
+      ((needs.schedule-gate.outputs.build_mode == 'warm' && needs.environment.result == 'skipped') ||
+       (needs.schedule-gate.outputs.build_mode == 'cold' && needs.environment.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
       contents: read
       packages: read
     container:
-      image: ${{ needs.environment.outputs.image }}
+      image: ${{ needs.schedule-gate.outputs.image || needs.environment.outputs.image }}
       credentials:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
@@ -137,10 +167,10 @@ jobs:
         run: Rscript --vanilla scripts/site-check.R --rendered
       - name: Record artifact provenance and performance counters
         env:
-          IMAGE: ${{ needs.environment.outputs.image }}
-          ENVIRONMENT_HASH: ${{ needs.environment.outputs.environment_hash }}
-          BUILD_MODE: ${{ needs.environment.outputs.build_mode }}
-          BUILD_SECONDS: ${{ needs.environment.outputs.build_seconds }}
+          IMAGE: ${{ needs.schedule-gate.outputs.image || needs.environment.outputs.image }}
+          ENVIRONMENT_HASH: ${{ needs.schedule-gate.outputs.environment_hash || needs.environment.outputs.environment_hash }}
+          BUILD_MODE: ${{ needs.environment.outputs.build_mode || needs.schedule-gate.outputs.build_mode }}
+          BUILD_SECONDS: ${{ needs.environment.outputs.build_seconds || '0' }}
         run: |
           Rscript --vanilla renvinfra/provenance.R "$ELECTRICITY_DATA_FILE" data-provenance.json
           cat data-provenance.json >> "$GITHUB_STEP_SUMMARY"
