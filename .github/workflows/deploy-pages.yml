@@ -169,7 +169,7 @@ jobs:
         env:
           IMAGE: ${{ needs.schedule-gate.outputs.image || needs.environment.outputs.image }}
           ENVIRONMENT_HASH: ${{ needs.schedule-gate.outputs.environment_hash || needs.environment.outputs.environment_hash }}
-          BUILD_MODE: ${{ needs.schedule-gate.outputs.build_mode || needs.environment.outputs.build_mode }}
+          BUILD_MODE: ${{ needs.environment.outputs.build_mode || needs.schedule-gate.outputs.build_mode }}
           BUILD_SECONDS: ${{ needs.environment.outputs.build_seconds || '0' }}
         run: |
           Rscript --vanilla renvinfra/provenance.R "$ELECTRICITY_DATA_FILE" data-provenance.json
