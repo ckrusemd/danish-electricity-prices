@@ -117,3 +117,20 @@ notebooks retain both zones; former West publication links redirect to East Denm
 
 Daily price charts label every physical hour, with CET/CEST labels for repeated
 autumn hours. The multi-day overview uses hourly ticks and daily date labels.
+
+## Publication startup performance
+
+Pages resolves a matching immutable environment before starting the build. For
+a warm image, the complete runtime/fingerprint and deployment tests execute in
+the build container, before preparing data or rendering, rather than pulling
+and checking the same image on two separate runners. Cold candidates still run
+all environment and fixture-page checks before publication. Other callers keep
+eager warm verification by default. Notification admission, receipt recovery,
+source freshness and standard public-repository Ubuntu runners are unchanged.
+
+The 27 December 2026 morning baseline spent 34 seconds in the environment job,
+including 25 seconds pulling/verifying the already published image, before a
+56-second build job pulled that image again
+([run 52053990079](https://github.com/ckrusemd/danish-electricity-prices/actions/runs/52053990079)).
+Compare full admitted publications rather than the short already-published
+schedule-gate runs when measuring this improvement.

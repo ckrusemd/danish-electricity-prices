@@ -2,6 +2,11 @@ name: Build verified R publication environment
 
 on:
   workflow_call:
+    inputs:
+      defer_warm_verification:
+        description: Verify a warm image in the consuming job instead of pulling it twice
+        type: boolean
+        default: false
     outputs:
       image:
         description: Verified immutable image reference
@@ -111,6 +116,9 @@ jobs:
           STARTED: ${{ steps.build-start.outputs.started }}
         run: echo "seconds=$(( $(date +%s) - STARTED ))" >> "$GITHUB_OUTPUT"
       - name: Verify candidate or reused image against current lock
+        # Cold images are always checked before publication. A warm Pages caller
+        # repeats these same checks before preparing any data in its build job.
+        if: steps.resolve.outputs.mode == 'cold' || !inputs.defer_warm_verification
         env:
           REFERENCE: ${{ steps.resolve.outputs.reference }}
         run: |

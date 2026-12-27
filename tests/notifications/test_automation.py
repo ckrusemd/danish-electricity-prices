@@ -83,6 +83,31 @@ class AutomationTests(unittest.TestCase):
                     if "uses" in step:
                         self.assertRegex(step["uses"], r"@[0-9a-f]{40}$")
 
+    def test_pages_warm_reuse_preserves_verification_before_data_access(self):
+        import yaml
+        root = ROOT / ".github/workflows"
+        producer = yaml.safe_load((root / "build-container.yml").read_text())
+        triggers = producer.get("on", producer.get(True))
+        self.assertFalse(triggers["workflow_call"]["inputs"]["defer_warm_verification"]["default"])
+        steps = producer["jobs"]["environment"]["steps"]
+        verify = next(s for s in steps if s.get("name") == "Verify candidate or reused image against current lock")
+        self.assertEqual(verify["if"], "steps.resolve.outputs.mode == 'cold' || !inputs.defer_warm_verification")
+        self.assertLess(steps.index(verify), next(i for i, s in enumerate(steps) if s.get("id") == "result"))
+        pages = yaml.safe_load((root / "deploy-pages.yml").read_text())
+        self.assertTrue(pages["jobs"]["environment"]["with"]["defer_warm_verification"])
+        build = pages["jobs"]["build"]["steps"]
+        check = next(s for s in build if s.get("name") == "Verify immutable environment before using it")
+        # All existing checks still run, before any provider preparation or render.
+        for command in ("Rscript --vanilla scripts/verify-environment.R --image",
+                        "bash tests/deployment/test-environment.sh",
+                        "Rscript --vanilla tests/deployment/test-environment.R"):
+            self.assertIn(command, check["run"])
+            self.assertIn(command, verify["run"])
+        data_step = next(i for i, s in enumerate(build) if s.get("name") == "Prepare exactly one shared snapshot")
+        self.assertLess(build.index(check), data_step)
+        self.assertNotIn("if", check)
+        self.assertNotIn("continue-on-error", check)
+
     def test_dispatcher_makes_one_call_and_exits(self):
         with tempfile.TemporaryDirectory() as directory:
             fake = pathlib.Path(directory) / "gh"
