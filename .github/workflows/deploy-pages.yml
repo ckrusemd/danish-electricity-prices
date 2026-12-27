@@ -185,6 +185,7 @@ jobs:
 
   deploy:
     needs: build
+    if: always() && !cancelled() && needs.build.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -201,7 +202,7 @@ jobs:
 
   record-deployment:
     needs: [schedule-gate, deploy]
-    if: needs.deploy.result == 'success'
+    if: always() && !cancelled() && needs.deploy.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write

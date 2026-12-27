@@ -119,6 +119,11 @@ class AutomationTests(unittest.TestCase):
             self.assertIn(condition, admission)
         self.assertIn("needs.schedule-gate.outputs.image || needs.environment.outputs.image",
                       pages["jobs"]["build"]["container"]["image"])
+        # A deliberately skipped ancestor must not propagate into Pages or its
+        # state recorder; neither may run after a failed direct prerequisite.
+        for job, parent in (("deploy", "build"), ("record-deployment", "deploy")):
+            self.assertEqual(pages["jobs"][job]["if"],
+                             f"always() && !cancelled() && needs.{parent}.result == 'success'")
 
     def test_offline_ci_reuses_only_an_exact_environment_and_keeps_all_checks(self):
         import yaml
